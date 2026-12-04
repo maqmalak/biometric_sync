@@ -167,6 +167,7 @@ def _worker(site, sites_path, name, stop):
 				continue
 			conn = None
 			try:
+				frappe.db.rollback()   # fresh snapshot for the device settings too
 				conn = _connect(name)
 				frappe.cache.set_value(HOLD_KEY.format(name), 1, expires_in_sec=HEARTBEAT * 6)
 				_set_status(name, "listening")
@@ -224,6 +225,10 @@ def _capture(name, conn, stop):
 				conn.end_live_capture = True   # the worker loop reconnects at once
 			continue
 		last_event = time.time()
+		# Start a fresh read: this thread's transaction would otherwise keep the snapshot from its first read
+		# (MariaDB REPEATABLE READ), so it would not see punches the other machine's thread saved since, and
+		# Alternate IN/OUT counted the day's punches wrongly (seen 2026-11-20: IN, OUT, IN, IN).
+		frappe.db.rollback()
 		device = frappe.get_doc("Biometric Device", name)
 		rec = make_record(att.user_id, att.timestamp, punch_state=att.punch, verify_type=att.status,
 			raw={"uid": att.uid, "user_id": att.user_id, "timestamp": str(att.timestamp), "status": att.status, "punch": att.punch, "live": 1})

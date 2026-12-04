@@ -91,7 +91,15 @@ def today(date: str | None = None, device: str | None = None, limit: int = 40):
 	win_start = datetime.strptime(day, "%Y-%m-%d").replace(hour=sh, minute=sm)
 	win_end = win_start + timedelta(days=1) - timedelta(seconds=1)
 
-	cond, params = "c.time between %(a)s and %(b)s", {"a": win_start, "b": win_end}
+	# A punch belongs to the day of its shift (Employee Checkin.shift_start, the same day ERPNext marks its
+	# attendance on): a 06:07 arrival for the 08:00 shift is today's, even though the board's day starts at 07:00.
+	# Punches without a shift fall back to the board's window.
+	day_start = datetime.strptime(day, "%Y-%m-%d")
+	cond = """c.time between %(lo)s and %(hi)s and (
+		(c.shift_start is not null and c.shift_start between %(d0)s and %(d1)s)
+		or (c.shift_start is null and c.time between %(a)s and %(b)s))"""
+	params = {"a": win_start, "b": win_end, "d0": day_start, "d1": day_start + timedelta(days=1) - timedelta(seconds=1),
+		"lo": day_start - timedelta(hours=12), "hi": day_start + timedelta(days=2)}
 	if device:
 		cond += " and c.device_id = %(dev)s"
 		params["dev"] = device
